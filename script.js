@@ -1,4 +1,4 @@
-const STORAGE_KEY = "aha-living-gradient-playground:v13";
+const STORAGE_KEY = "aha-living-gradient-playground:v14";
 
 const prototype = document.querySelector(".prototype");
 const gradients = Array.from(document.querySelectorAll(".living-gradient"));
@@ -94,6 +94,9 @@ const modeDurations = Object.fromEntries(modes.map((mode) => [mode.value, mode.d
 
 const controlDefinitions = {
   duration: { key: "duration", label: "Cycle", type: "range", min: 4, max: 140, step: 1, default: 16, unit: "s" },
+  motionSpeed: { key: "motionSpeed", label: "Motion speed", type: "range", min: 0.35, max: 3.2, step: 0.01, default: 1.45 },
+  motionEnergy: { key: "motionEnergy", label: "Motion energy", type: "range", min: 0.25, max: 2.4, step: 0.01, default: 1.35 },
+  effectSize: { key: "effectSize", label: "Colour field size", type: "range", min: 0.45, max: 1.6, step: 0.01, default: 0.78 },
   revealStrength: { key: "revealStrength", label: "Reveal strength", type: "range", min: 0, max: 1.4, step: 0.01, default: 0.96 },
   revealWindow: { key: "revealWindow", label: "Reveal window", type: "range", min: 0.05, max: 0.5, step: 0.01, default: 0.28 },
   revealPhase: { key: "revealPhase", label: "Reveal phase", type: "range", min: 0, max: 140, step: 0.25, default: 0, unit: "s" },
@@ -129,6 +132,12 @@ const controlDefinitions = {
 
 const sharedControlGroups = [
   {
+    id: "motion-system",
+    title: "Motion System",
+    open: true,
+    keys: ["motionSpeed", "motionEnergy", "effectSize"],
+  },
+  {
     id: "surfaces",
     title: "Surfaces",
     open: false,
@@ -151,6 +160,9 @@ let isRendering = false;
 
 const formatters = {
   duration: (value) => `${Math.round(value)}s`,
+  motionSpeed: (value) => `${value.toFixed(2)}x`,
+  motionEnergy: (value) => `${value.toFixed(2)}x`,
+  effectSize: (value) => value.toFixed(2),
   revealStrength: (value) => value.toFixed(2),
   revealWindow: (value) => value.toFixed(2),
   revealPhase: (value) => `${Number(value).toFixed(value % 1 === 0 ? 0 : 2)}s`,
@@ -208,8 +220,13 @@ function getActiveControlSchema(activeMode) {
   const trimControls = activeMode.trimKeys
     .filter((key) => !activeMode.parameterKeys.includes(key))
     .map((key) => controlDefinitions[key]);
+  const mappedSharedGroups = sharedControlGroups.map((group) => ({
+    ...group,
+    controls: group.keys.map((key) => controlDefinitions[key]),
+  }));
 
   return [
+    mappedSharedGroups[0],
     {
       id: `${activeMode.value}-parameters`,
       title: activeMode.parameterTitle,
@@ -222,10 +239,7 @@ function getActiveControlSchema(activeMode) {
       open: true,
       controls: trimControls,
     },
-    ...sharedControlGroups.map((group) => ({
-      ...group,
-      controls: group.keys.map((key) => controlDefinitions[key]),
-    })),
+    ...mappedSharedGroups.slice(1),
   ];
 }
 
@@ -352,6 +366,9 @@ function setProperty(name, value) {
 
 function updateDerivedVariables() {
   const restFactor = clamp(1 - state.rest / 145, 0.38, 1);
+  const duration = clamp(state.duration / state.motionSpeed, 2.5, 180);
+  const motionEnergy = state.motionEnergy;
+  const sizeFactor = state.effectSize;
   const orangePeak = clamp((0.2 + state.orangeIntensity * (0.72 + state.pulseIntensity * 0.84)) * state.warmWindow, 0, 0.88);
   const warmPeak = clamp(orangePeak * state.surfaceBlend, 0, 0.82);
   const warmPeakSoft = clamp(warmPeak * 0.76, 0, 0.62);
@@ -364,15 +381,20 @@ function updateDerivedVariables() {
   const deepAlphaSoft = clamp(deepAlpha * 0.82, 0.22, 0.9);
   const deepRevealOpacity = clamp(deepAlpha + state.revealStrength * 0.2, 0.34, 1);
   const deepRevealShoulder = clamp(deepAlphaSoft + state.revealWindow * 0.26, 0.2, 0.92);
-  const blur = Math.round(clamp(state.softness * 0.62, 8, 130));
-  const fieldSize = Math.round(clamp(124 + state.fieldSpread * 46, 126, 240));
-  const fieldScale = clamp(1.04 + state.scale * 0.31, 1.12, 1.78);
+  const blur = Math.round(clamp(state.softness * 0.62 * clamp(0.72 + sizeFactor * 0.28, 0.78, 1.16), 8, 130));
+  const fieldSize = Math.round(clamp((124 + state.fieldSpread * 46) * sizeFactor, 92, 260));
+  const fieldScale = clamp((1.04 + state.scale * 0.31) * clamp(0.9 + sizeFactor * 0.1, 0.94, 1.08), 1.02, 1.86);
   const deepFieldScale = clamp(fieldScale + state.deepStrength * 0.18, 1.18, 1.94);
-  const driftX = state.driftDistance;
+  const driftX = Math.round(state.driftDistance * motionEnergy);
   const driftY = Math.round(state.driftDistance * -0.72);
-  const meshScale = clamp(1.1 + state.meshTension * 0.34, 1.1, 1.44);
-  const meshTilt = Math.round(-14 + state.meshTension * 34);
-  setProperty("--lg-duration", `${state.duration}s`);
+  const driftYEnergy = Math.round(driftY * motionEnergy);
+  const meshScale = clamp(1.1 + state.meshTension * 0.34 + (motionEnergy - 1) * 0.08, 1.04, 1.58);
+  const meshTilt = Math.round((-14 + state.meshTension * 34) * clamp(motionEnergy, 0.55, 1.9));
+  setProperty("--lg-duration", `${duration.toFixed(2)}s`);
+  setProperty("--lg-authored-duration", `${state.duration}s`);
+  setProperty("--lg-motion-speed", state.motionSpeed.toFixed(2));
+  setProperty("--lg-motion-energy", state.motionEnergy.toFixed(2));
+  setProperty("--lg-effect-size", state.effectSize.toFixed(2));
   setProperty("--lg-orange-intensity", state.orangeIntensity.toFixed(2));
   setProperty("--lg-red-dominance", state.redDominance.toFixed(2));
   setProperty("--lg-deep-strength", state.deepStrength.toFixed(2));
@@ -416,9 +438,9 @@ function updateDerivedVariables() {
   setProperty("--lg-deep-reveal-opacity", deepRevealOpacity.toFixed(3));
   setProperty("--lg-deep-reveal-shoulder", deepRevealShoulder.toFixed(3));
   setProperty("--lg-drift-x", `${driftX}%`);
-  setProperty("--lg-drift-y", `${driftY}%`);
+  setProperty("--lg-drift-y", `${driftYEnergy}%`);
   setProperty("--lg-drift-x-neg", `${driftX * -1}%`);
-  setProperty("--lg-drift-y-neg", `${driftY * -1}%`);
+  setProperty("--lg-drift-y-neg", `${driftYEnergy * -1}%`);
   setProperty("--lg-mesh-scale", meshScale.toFixed(2));
   setProperty("--lg-mesh-tilt", `${meshTilt}deg`);
 }
@@ -513,7 +535,11 @@ function buildCssExport() {
   const derivedCss = derivedProperties.map((name) => `  ${name}: ${cssVar(name)};`).join("\n");
 
   return `.living-gradient[data-mode="${state.mode}"] {
-  --lg-duration: ${state.duration}s;
+  --lg-duration: ${cssVar("--lg-duration")};
+  --lg-authored-duration: ${state.duration}s;
+  --lg-motion-speed: ${state.motionSpeed.toFixed(2)};
+  --lg-motion-energy: ${state.motionEnergy.toFixed(2)};
+  --lg-effect-size: ${state.effectSize.toFixed(2)};
   --lg-orange-intensity: ${state.orangeIntensity.toFixed(2)};
   --lg-red-dominance: ${state.redDominance.toFixed(2)};
   --lg-deep-strength: ${state.deepStrength.toFixed(2)};
@@ -541,7 +567,7 @@ ${derivedCss}
 
 function buildConfigExport() {
   return JSON.stringify({
-    schema: "aha-living-gradient-playground/v13",
+    schema: "aha-living-gradient-playground/v14",
     updated: "2026-06-27",
     state,
   }, null, 2);

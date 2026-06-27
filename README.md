@@ -2,15 +2,13 @@
 
 Standalone static prototype for testing the AHA red-led living gradient system.
 
-## Preview
-
-Open `index.html` directly, or serve the folder locally:
+## Preview locally
 
 ```bash
 python3 -m http.server 4173 --bind 127.0.0.1
 ```
 
-Then visit:
+Then open:
 
 ```text
 http://127.0.0.1:4173/
